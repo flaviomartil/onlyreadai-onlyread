@@ -478,10 +478,15 @@ $('activity-size').addEventListener('change', (ev) => {
 });
 
 /** The whole log as one JSON download: asks for all rows in one go (following pages only if the log is bigger than
- *  one answer), writes the file in the page, and leaves the pager where the person had it. */
+ *  one answer), writes the file in the page, and leaves the pager where the person had it. Pages the log changed
+ *  between are not combined: the save says so and writes nothing. */
 let savingActivity = false;
 async function saveActivity(): Promise<void> {
   if (savingActivity) return;
+  if (extensionGone()) {
+    $('activity-save-status').textContent = 'Reload this page to save the activity log.';
+    return;
+  }
   savingActivity = true;
   const button = $<HTMLButtonElement>('activity-save');
   const status = $('activity-save-status');
@@ -489,13 +494,20 @@ async function saveActivity(): Promise<void> {
   try {
     const first = await send<ActivitySummary>({ type: 'activity:get', limit: ACTIVITY_EXPORT_LIMIT, offset: 0 });
     const rows = [...first.recent];
+    const keys = new Set(rows.map((r) => r.key));
     let page = first;
+    let changed = false;
     while (page.more && page.recent.length) {
       const offset = page.offset + page.recent.length;
       const next = await send<ActivitySummary>({ type: 'activity:get', limit: ACTIVITY_EXPORT_LIMIT, offset });
-      if (!next.recent.length || next.offset === page.offset) break;
-      rows.push(...next.recent);
+      if (!next.recent.length) break;
+      if (next.offset !== offset || next.recent.some((r) => keys.has(r.key))) { changed = true; break; }
+      for (const r of next.recent) { keys.add(r.key); rows.push(r); }
       page = next;
+    }
+    if (changed) {
+      status.textContent = 'The activity log changed while saving. Nothing was saved: try again.';
+      return;
     }
     if (!rows.length) {
       status.textContent = 'Nothing to save.';
