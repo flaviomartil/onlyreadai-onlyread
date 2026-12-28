@@ -4,6 +4,7 @@
 // Pro account", "Managed by this browser") and adds a site to every browser on the account; a list that
 // drops a site only the account guarded waits while an agent (Playwright's CDP session) works, and so does a removal
 // from the account made here.
+import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 import { Harness } from './helpers';
 
@@ -39,6 +40,10 @@ test('activity empty state with reduced motion', async () => {
   await expect(rdLock).toHaveCSS('animation-name', 'none');
   const rdLockSvg = rdLock.locator('svg');
   await expect(rdLockSvg).toHaveCSS('animation-name', 'none');
+  // Nothing to save yet: the Save button stays hidden, and the result line is a polite live region.
+  await expect(options.locator('#activity-save')).toBeHidden();
+  await expect(options.locator('#activity-save-status')).toHaveAttribute('role', 'status');
+  await expect(options.locator('#activity-save-status')).toHaveAttribute('aria-live', 'polite');
 });
 
 const mockList = async () => ((await (await fetch(`${h.base}/cloud/__mock`)).json()) as { state: { managed: { enabled: boolean; version: number; customSites: { id: string; name: string }[] } } }).state.managed;
@@ -335,5 +340,85 @@ test('the add box says a host is already guarded when it was already in this bro
   await expect(result).toHaveText('repeat.example.com is already guarded. Nothing changed.');
   await expect(row).toHaveCount(1);
 
+  await options.close();
+});
+
+test('Activity Save downloads the whole log as a dated JSON file without changing the page', async () => {
+  // Distinct operation names so each is its own row, enough for a second page.
+  for (let i = 0; i < 6; i++) {
+    await h.pageFetch('POST', '/graphql', JSON.stringify({ operationName: `SaveLogProbe${i}`, query: `mutation SaveLogProbe${i} { make { id } }` }));
+  }
+  const options = await optionsPage();
+  const range = options.locator('#activity-range');
+  await expect(range).toContainText(/^\d+–\d+ of \d+/, { timeout: 15_000 });
+  await options.locator('#activity-size').selectOption('5');
+  await expect(range).toContainText(/^1–5 of \d+/, { timeout: 15_000 });
+  await options.locator('#activity-next').click();
+  await expect(range).toContainText(/^6–\d+ of \d+/, { timeout: 15_000 });
+  const before = await range.textContent();
+
+  const save = options.locator('#activity-save');
+  await expect(save).toBeVisible();
+  await expect(save).toHaveText('Save');
+  await expect(save).toHaveClass('btn small');
+  const status = options.locator('#activity-save-status');
+  await expect(status).toHaveAttribute('role', 'status');
+  await expect(status).toHaveAttribute('aria-live', 'polite');
+
+  // The whole log as the background holds it, not only the page on screen.
+  const expected = await options.evaluate(async () => {
+    const r = await chrome.runtime.sendMessage({ type: 'activity:get', limit: 10_000, offset: 0 }) as { recent: Array<Record<string, unknown>> };
+    return r.recent;
+  });
+  const [download] = await Promise.all([
+    options.waitForEvent('download'),
+    save.click(),
+  ]);
+  const now = new Date();
+  const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const filename = `onlyread-activity-${day}.json`;
+  expect(download.suggestedFilename()).toBe(filename);
+  const file = JSON.parse(await readFile((await download.path())!, 'utf8')) as {
+    exportedAt: string;
+    extensionVersion: string;
+    activity: Array<Record<string, unknown>>;
+  };
+  expect(Number.isNaN(Date.parse(file.exportedAt))).toBe(false);
+  expect(file.extensionVersion).toBe(await options.evaluate(() => chrome.runtime.getManifest().version));
+  expect(file.activity).toHaveLength(expected.length);
+  expect(file.activity.length).toBeGreaterThan(5);
+  expect(file.activity).toEqual(expected.map((r) => ({
+    ts: new Date(r.ts as number).toISOString(),
+    host: r.host,
+    siteName: r.siteName,
+    what: r.what,
+    by: r.by,
+    code: r.code,
+    ...(r.socket ? { socket: true } : {}),
+  })));
+  expect(file.activity).toContainEqual(expect.objectContaining({
+    host: '127.0.0.1', siteName: 'fixture', what: 'Save log probe0', by: 'No AI judge set up',
+  }));
+  const allowed = new Set(['ts', 'host', 'siteName', 'what', 'by', 'code', 'socket']);
+  for (const row of file.activity) {
+    for (const key of Object.keys(row)) expect(allowed.has(key), key).toBe(true);
+    expect(Number.isNaN(Date.parse(String(row.ts)))).toBe(false);
+  }
+
+  await expect(status).toHaveText(`Saved ${expected.length} refusals to ${filename}.`);
+  // Saving leaves the page the person was on, and the page size, alone.
+  await expect(range).toHaveText(before!);
+  await expect(options.locator('#activity-size')).toHaveValue('5');
+
+  // At phone width every pager control and Save stay on screen.
+  await options.setViewportSize({ width: 375, height: 800 });
+  await save.scrollIntoViewIfNeeded();
+  for (const id of ['#activity-range', '#activity-size', '#activity-newest', '#activity-prev', '#activity-next', '#activity-save']) {
+    const box = await options.locator(id).boundingBox();
+    expect(box, id).not.toBeNull();
+    expect(box!.x, id).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width, id).toBeLessThanOrEqual(375);
+  }
+  await options.locator('#activity-foot').screenshot({ path: 'test-results/activity-save-375.png' });
   await options.close();
 });

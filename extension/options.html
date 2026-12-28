@@ -194,6 +194,9 @@
   .pager .per { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
   .pager select { font: inherit; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--card); color: var(--fg); }
   .pager .nav { display: inline-flex; gap: 8px; }
+  .pager [hidden] { display: none; }
+  #activity-save-status { color: var(--muted); font-size: 12.5px; }
+  #activity-save-status:not(:empty) { margin-top: 8px; }
   .link { border: 0; background: none; padding: 0; color: var(--accent-ink); font-weight: 600; font-size: 13px; cursor: pointer; }
   .link:hover { text-decoration: underline; text-underline-offset: 2px; }
 
@@ -635,16 +638,20 @@
           <header><h2>Activity</h2><p>What OnlyRead refused. Reads aren't listed.</p></header>
           <div class="card list">
             <div id="activity-list"><div class="empty">Loading…</div></div>
-            <div class="list-foot pager" id="activity-foot" hidden>
-              <span class="range" id="activity-range"></span>
-              <label class="per">Per page
-                <select id="activity-size" aria-label="Refusals per page"><option>5</option><option>10</option><option>25</option><option>50</option></select>
-              </label>
-              <span class="nav">
-                <button type="button" class="btn small" id="activity-newest" aria-label="Newest refusals">Newest</button>
-                <button type="button" class="btn small" id="activity-prev" aria-label="Newer refusals">Previous</button>
-                <button type="button" class="btn small" id="activity-next" aria-label="Older refusals">Next</button>
-              </span>
+            <div class="list-foot" id="activity-foot" hidden>
+              <div class="pager">
+                <span class="range" id="activity-range"></span>
+                <label class="per" id="activity-per">Per page
+                  <select id="activity-size" aria-label="Refusals per page"><option>5</option><option>10</option><option>25</option><option>50</option></select>
+                </label>
+                <span class="nav" id="activity-nav">
+                  <button type="button" class="btn small" id="activity-newest" aria-label="Newest refusals">Newest</button>
+                  <button type="button" class="btn small" id="activity-prev" aria-label="Newer refusals">Previous</button>
+                  <button type="button" class="btn small" id="activity-next" aria-label="Older refusals">Next</button>
+                </span>
+                <button type="button" class="btn small" id="activity-save">Save</button>
+              </div>
+              <div id="activity-save-status" role="status" aria-live="polite"></div>
             </div>
           </div>
         </section>

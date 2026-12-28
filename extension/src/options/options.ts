@@ -9,6 +9,7 @@ import { anthropicLine, mountByokForm } from '../shared/byok-form';
 import { exclusionLine, type OverviewButton, overviewAction, overviewFacts, overviewHeading, setupLine, siteSummary } from '../shared/status-text';
 import { relativeTime } from '../shared/refusals';
 import { clearCount, installSidebar, reducedMotion, scrollToSection, setActivityCount, setCount } from './sections';
+import { ACTIVITY_EXPORT_LIMIT, activityExportFilename, serializeActivity } from './activity-export';
 import { takeSignInResult } from '../shared/sign-in-result';
 import { MEGAPHONE, mountReport, openReport } from './report';
 import { allowFrame, enterFramed, framedSection, framedTheme, strayFrame } from './framed';
@@ -448,12 +449,18 @@ function renderActivity(a: ActivitySummary | undefined): void {
   renderPager(a);
 }
 
-/** "1–5 of 37", the per-page choice and Newest/Previous/Next; hidden while one page holds every refusal. */
+/** "1–5 of 37", the per-page choice and Newest/Previous/Next; hidden while one page holds every refusal. The Save
+ *  button stays in the foot whenever there is a row to save. */
 function renderPager(a: ActivitySummary): void {
   // The page asked for was past the end (refusals aged out): stay on the last one the service gave.
   if (a.offset < activityOffset) activityOffset = a.offset;
   const total = a.total;
-  $('activity-foot').hidden = total <= ACTIVITY_SIZES[0]!;
+  const paging = total > ACTIVITY_SIZES[0]!;
+  $('activity-foot').hidden = total === 0;
+  $('activity-range').hidden = !paging;
+  $('activity-per').hidden = !paging;
+  $('activity-nav').hidden = !paging;
+  $('activity-save').hidden = total === 0;
   $('activity-range').textContent = total ? `${a.offset + 1}–${a.offset + a.recent.length} of ${total}` : '';
   $<HTMLSelectElement>('activity-size').value = String(activityLimit);
   $<HTMLButtonElement>('activity-newest').disabled = a.offset === 0;
@@ -469,6 +476,51 @@ $('activity-size').addEventListener('change', (ev) => {
   try { localStorage.setItem(SIZE_KEY, String(activityLimit)); } catch { /* not kept */ }
   void refresh(true);
 });
+
+/** The whole log as one JSON download: asks for all rows in one go (following pages only if the log is bigger than
+ *  one answer), writes the file in the page, and leaves the pager where the person had it. */
+let savingActivity = false;
+async function saveActivity(): Promise<void> {
+  if (savingActivity) return;
+  savingActivity = true;
+  const button = $<HTMLButtonElement>('activity-save');
+  const status = $('activity-save-status');
+  button.disabled = true;
+  try {
+    const first = await send<ActivitySummary>({ type: 'activity:get', limit: ACTIVITY_EXPORT_LIMIT, offset: 0 });
+    const rows = [...first.recent];
+    let page = first;
+    while (page.more && page.recent.length) {
+      const offset = page.offset + page.recent.length;
+      const next = await send<ActivitySummary>({ type: 'activity:get', limit: ACTIVITY_EXPORT_LIMIT, offset });
+      if (!next.recent.length || next.offset === page.offset) break;
+      rows.push(...next.recent);
+      page = next;
+    }
+    if (!rows.length) {
+      status.textContent = 'Nothing to save.';
+      return;
+    }
+    const now = new Date();
+    const filename = activityExportFilename(now);
+    const url = URL.createObjectURL(new Blob([serializeActivity(rows, now, chrome.runtime.getManifest().version)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.hidden = true;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    status.textContent = `Saved ${rows.length} refusal${rows.length === 1 ? '' : 's'} to ${filename}.`;
+  } catch {
+    status.textContent = 'Could not save the activity log.';
+  } finally {
+    savingActivity = false;
+    button.disabled = false;
+  }
+}
+$('activity-save').addEventListener('click', () => { void saveActivity(); });
 
 // ---- The page, refreshed every few seconds
 
