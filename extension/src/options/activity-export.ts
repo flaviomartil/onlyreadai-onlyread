@@ -13,6 +13,7 @@ export interface ActivityExportRow {
   what: string;
   by: string;
   code: string;
+  count?: number;
   socket?: true;
 }
 
@@ -23,7 +24,7 @@ export interface ActivityExport {
   activity: ActivityExportRow[];
 }
 
-/** One Activity row as the file holds it: its time as an ISO string, its words and codes, and `socket` only for a
+/** One Activity row as the file holds it: its time as an ISO string, its words and codes, `count` only when above 1, and `socket` only for a
  *  live-connection row. */
 export function activityExportRow(a: ActivityItem): ActivityExportRow {
   const row: ActivityExportRow = {
@@ -34,6 +35,7 @@ export function activityExportRow(a: ActivityItem): ActivityExportRow {
     by: a.by,
     code: a.code,
   };
+  if (a.count && a.count > 1) row.count = a.count;
   if (a.socket) row.socket = true;
   return row;
 }

@@ -14,7 +14,7 @@ const item = (over: Partial<ActivityItem> = {}): ActivityItem => ({
   by: 'Stopped by rule',
   judge: false,
   code: 'POST · gql:mutation:IssueUpdate · mutating-method',
-  count: 3,
+  count: 1,
   ...over,
 });
 
@@ -28,6 +28,20 @@ describe('activityExportRow', () => {
       by: 'Stopped by rule',
       code: 'POST · gql:mutation:IssueUpdate · mutating-method',
     });
+  });
+
+  it('includes count only when above 1', () => {
+    expect(activityExportRow(item({ count: 3 }))).toEqual({
+      ts: '2023-11-14T22:13:20.000Z',
+      host: 'linear.app',
+      siteName: 'Linear',
+      what: 'Issue update',
+      by: 'Stopped by rule',
+      code: 'POST · gql:mutation:IssueUpdate · mutating-method',
+      count: 3,
+    });
+    expect('count' in activityExportRow(item({ count: 1 }))).toBe(false);
+    expect('count' in activityExportRow(item({ count: undefined }))).toBe(false);
   });
 
   it('marks a socket row and leaves socket off every other row', () => {
@@ -54,7 +68,7 @@ describe('activityExportFilename', () => {
 describe('serializeActivity', () => {
   it('puts the export time and extension version in the file with the serialized rows', () => {
     const now = new Date(2026, 11, 27, 9, 30, 0);
-    const parsed = JSON.parse(serializeActivity([item(), item({ ts: 1700000060000, socket: true, siteName: 'App', host: 'app.example.com', what: 'Live connections', by: 'Live connection' })], now, '1.1.0'));
+    const parsed = JSON.parse(serializeActivity([item({ count: 3 }), item({ ts: 1700000060000, socket: true, siteName: 'App', host: 'app.example.com', what: 'Live connections', by: 'Live connection' })], now, '1.1.0'));
     expect(parsed.exportedAt).toBe(now.toISOString());
     expect(parsed.extensionVersion).toBe('1.1.0');
     expect(parsed.activity).toHaveLength(2);
@@ -65,14 +79,15 @@ describe('serializeActivity', () => {
       what: 'Issue update',
       by: 'Stopped by rule',
       code: 'POST · gql:mutation:IssueUpdate · mutating-method',
+      count: 3,
     });
     expect(parsed.activity[1].socket).toBe(true);
-    expect(Object.keys(parsed.activity[0]).sort()).toEqual(['by', 'code', 'host', 'siteName', 'ts', 'what']);
+    expect(Object.keys(parsed.activity[0]).sort()).toEqual(['by', 'code', 'count', 'host', 'siteName', 'ts', 'what']);
   });
 
   it('carries no request bodies, headers or page content', () => {
     const text = serializeActivity([item()], new Date(2026, 11, 27, 9, 30, 0), '1.1.0');
-    for (const absent of ['bodyPreview', 'headers', 'contentType', 'key', 'siteId', 'iconUrl', 'builtin', 'judge', 'count']) {
+    for (const absent of ['bodyPreview', 'headers', 'contentType', 'key', 'siteId', 'iconUrl', 'builtin', 'judge']) {
       expect(text).not.toContain(`"${absent}"`);
     }
   });

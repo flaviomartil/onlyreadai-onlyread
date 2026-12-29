@@ -500,7 +500,7 @@ async function saveActivity(): Promise<void> {
     while (page.more && page.recent.length) {
       const offset = page.offset + page.recent.length;
       const next = await send<ActivitySummary>({ type: 'activity:get', limit: ACTIVITY_EXPORT_LIMIT, offset });
-      if (!next.recent.length) break;
+      if (!next.recent.length) { changed = true; break; }
       if (next.offset !== offset || next.recent.some((r) => keys.has(r.key))) { changed = true; break; }
       for (const r of next.recent) { keys.add(r.key); rows.push(r); }
       page = next;
